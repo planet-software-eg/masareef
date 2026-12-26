@@ -39,7 +39,75 @@
     i_owe:    { label: 'اتحسب ليه',   effect: -1, isPay: false, hint: 'زاد اللي ليه عندك' }
   };
 
+  const KEY_DEMO = 'daftar-demo-v2';
+  const MODE_KEY = 'daftar-mode-v1';
+  const BRAND_KEY = 'daftar-brand-v1';
+  const BACKUP_KEY = 'daftar-backup-v1';
+
+  let mode = 'real';
+  try { if (localStorage.getItem(MODE_KEY) === 'demo') mode = 'demo'; } catch (e) {}
+  const dataKey = () => (mode === 'demo' ? KEY_DEMO : KEY);
+
+  let brand = { shop: '', phone: '' };
+  function loadBrand() {
+    try { const b = JSON.parse(localStorage.getItem(BRAND_KEY) || '{}'); return { shop: String(b.shop || ''), phone: String(b.phone || '') }; }
+    catch (e) { return { shop: '', phone: '' }; }
+  }
+  brand = loadBrand();
+  const brandName = () => (brand.shop || '').trim() || 'دفتر الحسابات';
+
+  function backupState() {
+    let b = {};
+    try { b = JSON.parse(localStorage.getItem(BACKUP_KEY) || '{}') || {}; } catch (e) { b = {}; }
+    const now = Date.now();
+    if (b.snoozeUntil && now < Date.parse(b.snoozeUntil)) return { show: false };
+    if (!b.last) return { show: true, days: null };
+    const days = Math.floor((now - Date.parse(b.last)) / 86400000);
+    return { show: days >= 7, days };
+  }
+  function markExported() {
+    try { localStorage.setItem(BACKUP_KEY, JSON.stringify({ last: new Date().toISOString() })); } catch (e) {}
+  }
+  function snoozeBackup() {
+    try {
+      const b = JSON.parse(localStorage.getItem(BACKUP_KEY) || '{}') || {};
+      b.snoozeUntil = new Date(Date.now() + 86400000).toISOString();
+      localStorage.setItem(BACKUP_KEY, JSON.stringify(b));
+    } catch (e) {}
+  }
+
   function emptyDB() { return { version: 2, workers: [], wentries: [], people: [], lentries: [] }; }
+
+  function demoDB() {
+    const m = curMonth();
+    const prev = shiftMonth(m, -1);
+    const d = (month, day) => month + '-' + pad(day);
+    return {
+      version: 2,
+      workers: [
+        { id: 'dw1', name: 'أسطى محمود (مثال)', rate: 250, phone: '', active: true, createdAt: new Date().toISOString() },
+        { id: 'dw2', name: 'حسن (مثال)', rate: 200, phone: '', active: true, createdAt: new Date().toISOString() },
+        { id: 'dw3', name: 'سيد (مثال)', rate: 180, phone: '', active: true, createdAt: new Date().toISOString() }
+      ],
+      wentries: [
+        { id: 'dwe1', workerId: 'dw1', date: d(prev, 28), days: 3, rate: 250, advance: 100, pay: 0, note: '' },
+        { id: 'dwe2', workerId: 'dw1', date: d(m, 2), days: 5, rate: 250, advance: 200, pay: 300, note: 'شغل مخزن' },
+        { id: 'dwe3', workerId: 'dw2', date: d(m, 5), days: 4, rate: 200, advance: 0, pay: 200, note: '' },
+        { id: 'dwe4', workerId: 'dw3', date: d(m, 10), days: 1, rate: 180, advance: 500, pay: 0, note: 'سلفة زيادة' }
+      ],
+      people: [
+        { id: 'dp1', name: 'محمد (مثال)', note: 'تاجر خردة', phone: '', opening: 800, openingDir: 'he_owes', createdAt: new Date().toISOString() },
+        { id: 'dp2', name: 'سيد (مثال)', note: 'مورد', phone: '', opening: 500, openingDir: 'i_owe', createdAt: new Date().toISOString() },
+        { id: 'dp3', name: 'عم رجب (مثال)', note: 'ورشة', phone: '', opening: 1200, openingDir: 'he_owes', createdAt: new Date().toISOString() }
+      ],
+      lentries: [
+        { id: 'dl1', personId: 'dp1', date: d(m, 26), amount: 90, kind: 'he_paid', note: '' },
+        { id: 'dl2', personId: 'dp2', date: d(m, 20), amount: 200, kind: 'i_paid', note: '' },
+        { id: 'dl3', personId: 'dp3', date: d(m, 15), amount: 300, kind: 'he_owes', note: 'بضاعة' },
+        { id: 'dl4', personId: 'dp3', date: d(m, 24), amount: 500, kind: 'he_paid', note: '' }
+      ]
+    };
+  }
 
   function normalizeWorker(w) {
     return { id: String(w.id), name: String(w.name || '').trim() || 'بدون اسم', rate: round2(num(w.rate)), phone: String(w.phone || ''), active: w.active !== false, createdAt: w.createdAt || new Date().toISOString() };
@@ -71,7 +139,12 @@
 
   function load() {
     try {
-      const raw = localStorage.getItem(KEY);
+      const raw = localStorage.getItem(dataKey());
+      if (!raw && mode === 'demo') {
+        const seed = demoDB();
+        try { localStorage.setItem(KEY_DEMO, JSON.stringify(seed)); } catch (e) {}
+        return seed;
+      }
       if (raw) return normalize(JSON.parse(raw));
       // first run on this device: carry over the old workers-only app if it was used
       const oldRaw = localStorage.getItem(OLD_KEY);
@@ -85,7 +158,7 @@
     } catch (err) { return emptyDB(); }
   }
   function save() {
-    try { localStorage.setItem(KEY, JSON.stringify(db)); }
+    try { localStorage.setItem(dataKey(), JSON.stringify(db)); }
     catch (err) { toast('مش قادر أحفظ على الجهاز، المساحة مليانة'); }
   }
 
@@ -221,11 +294,15 @@
       if (inp) setTimeout(() => inp.focus(), 120);
       return;
     }
+    document.title = brandName();
     if (ui.tab === 'worker' && getWorker(ui.workerId)) app.innerHTML = workerView(getWorker(ui.workerId));
     else if (ui.tab === 'person' && getPerson(ui.personId)) app.innerHTML = personView(getPerson(ui.personId));
     else if (ui.tab === 'workers') { ui.tab = 'workers'; app.innerHTML = workersView(); }
     else if (ui.tab === 'people') { ui.tab = 'people'; app.innerHTML = peopleView(); }
     else { ui.tab = 'home'; app.innerHTML = homeView(); }
+    if (mode === 'demo') {
+      app.insertAdjacentHTML('afterbegin', `<div class="demo-bar"><span>نسخة تجريبية · البيانات دي أمثلة</span><button data-act="demo-exit">امسح التجربة وارجع</button></div>`);
+    }
     renderTabs();
     window.scrollTo(0, 0);
   }
@@ -282,27 +359,48 @@
         <b>4 حروف أو أرقام على الأقل.</b><br>
         الباسورد على الموبايل ده بس، ومفيش طريقة نرجّعه لو نسيته. بياناتك (العمال والحسابات) زي ما هي ومش هتتأثر.
       </div>
+      <button class="gate-link" data-act="demo-start">شوف نسخة تجريبية</button>
     </div>`;
   }
 
   function settingsSheet() {
+    const demo = mode === 'demo';
     openModal(`
       <div class="sheet-head"><h2>الإعدادات</h2><button class="close-btn" data-act="close" aria-label="قفل">✕</button></div>
-      <form id="pw-form">
-        <div class="field"><label for="cur-pw">الباسورد الحالي</label>
-          <input class="input" id="cur-pw" name="cur" type="password" autocomplete="current-password" placeholder="••••" required></div>
-        <div class="field"><label for="new-pw">الباسورد الجديد</label>
-          <input class="input" id="new-pw" name="next" type="password" autocomplete="new-password" placeholder="4 حروف أو أرقام على الأقل" required></div>
-        <div class="field"><label for="new-pw2">تأكيد الباسورد الجديد</label>
-          <input class="input" id="new-pw2" name="next2" type="password" autocomplete="new-password" placeholder="اكتبه تاني" required></div>
-        <div class="gate-err" id="pw-err" role="alert" style="text-align:start"></div>
-        <div class="sheet-actions"><button class="btn primary" type="submit">غيّر الباسورد</button><button class="btn" type="button" data-act="close">إلغاء</button></div>
+
+      <div class="sheet-sub">بيانات المحل</div>
+      <form id="brand-form">
+        <div class="field"><label for="b-shop">اسم المحل <span class="hint">بيظهر في أول البرنامج وفي النسخة الاحتياطية</span></label>
+          <input class="input" id="b-shop" name="shop" value="${esc(brand.shop)}" placeholder="مثال: محل النور للخردة" autocomplete="off"></div>
+        <div class="field"><label for="b-phone">تليفون المحل <span class="hint">اختياري</span></label>
+          <input class="input" id="b-phone" name="phone" type="tel" inputmode="tel" value="${esc(brand.phone)}" placeholder="01xxxxxxxxx"></div>
+        <button class="btn primary block" type="submit">حفظ بيانات المحل</button>
       </form>
-      <button class="btn ghost block" style="margin-top:12px" data-act="lock-now">اقفل البرنامج دلوقتي</button>
-      <p class="gate-note" style="margin-top:12px">البيانات (العمال والحسابات) على الموبايل ده بس، والباسورد متخزن مشفّر ومش بيتسجل عند حد.</p>`);
+
+      ${demo ? `
+        <div class="sheet-sub" style="margin-top:20px">النسخة التجريبية</div>
+        <p class="gate-note" style="margin-top:0">انت دلوقتي في نسخة تجريبية ببيانات أمثلة. بياناتك الحقيقية متخزنة لوحدها ومش اتلمست.</p>
+        <button class="btn danger block" style="margin-top:10px" data-act="demo-exit">امسح التجربة وارجع لبياناتي</button>
+      ` : `
+        <div class="sheet-sub" style="margin-top:20px">الباسورد</div>
+        <form id="pw-form">
+          <div class="field"><label for="cur-pw">الباسورد الحالي</label>
+            <input class="input" id="cur-pw" name="cur" type="password" autocomplete="current-password" placeholder="••••" required></div>
+          <div class="field"><label for="new-pw">الباسورد الجديد</label>
+            <input class="input" id="new-pw" name="next" type="password" autocomplete="new-password" placeholder="4 حروف أو أرقام على الأقل" required></div>
+          <div class="field"><label for="new-pw2">تأكيد الباسورد الجديد</label>
+            <input class="input" id="new-pw2" name="next2" type="password" autocomplete="new-password" placeholder="اكتبه تاني" required></div>
+          <div class="gate-err" id="pw-err" role="alert" style="text-align:start"></div>
+          <div class="sheet-actions"><button class="btn primary" type="submit">غيّر الباسورد</button><button class="btn" type="button" data-act="close">إلغاء</button></div>
+        </form>
+        <button class="btn ghost block" style="margin-top:12px" data-act="lock-now">اقفل البرنامج دلوقتي</button>
+        <button class="btn ghost block" style="margin-top:10px" data-act="demo-start">شوف نسخة تجريبية</button>
+        <p class="gate-note" style="margin-top:12px">البيانات (العمال والحسابات) على الموبايل ده بس، والباسورد متخزن مشفّر ومش بيتسجل عند حد.</p>
+      `}
+    `);
   }
 
-  /* ================= home ================= */
+  /* ================= home ================= */  /* ================= home ================= */
   function recentActivity(n) {
     const items = [];
     for (const e of db.wentries) {
@@ -322,13 +420,14 @@
   }
 
   function homeView() {
+    const nudge = mode === 'demo' ? { show: false } : backupState();
     const wBal = workersBalance();
     const lt = ledgerTotals();
     const acts = recentActivity(5);
     return `
     <header class="top">
       <div class="top-row">
-        <div class="brand">دفتر الحسابات<small>العمال والناس اللي عليهم واللي ليهم</small></div>
+        <div class="brand">${esc(brandName())}<small>${brand.shop ? 'العمال والحسابات' : 'العمال والناس اللي عليهم واللي ليهم'}</small></div>
         <button class="icon-btn" data-act="settings" aria-label="الإعدادات"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="7" cy="17" r="2.2"/></svg></button>
       </div>
     </header>
@@ -349,6 +448,12 @@
         <span>الناس اللي عليهم: <b style="color:var(--red-bright);font-size:15px">${fmt(lt.owed)}</b></span>
         <span>اللي انت عليك: <b style="color:var(--red-bright);font-size:15px">${fmt(lt.owe)}</b></span>
       </div>
+
+      ${nudge.show ? `<div class="nudge">
+        <div class="nudge-txt"><b>خد نسخة احتياطية</b><span>${nudge.days === null ? 'لسه معملتش نسخة ولا مرة' : 'آخر نسخة كانت من ' + nudge.days + ' يوم'}</span></div>
+        <button class="btn primary small" data-act="export">نزّل نسخة</button>
+        <button class="nudge-x" data-act="dismiss-nudge" aria-label="فكّرني بعدين">✕</button>
+      </div>` : ''}
 
       <div class="section-title"><h2>آخر الحركات</h2><span class="hint">${db.wentries.length + db.lentries.length ? 'من القسمين' : ''}</span></div>
       ${acts.length ? `<div class="card list">${acts.map(a => `
@@ -615,8 +720,8 @@
         <button class="wmain" data-act="open-person" data-id="${esc(p.id)}">
           <span class="avatar ${Math.abs(b) > 0.004 ? '' : 'dim'}">${esc(initial)}</span>
           <span class="wtxt">
-            <span class="wname"><span class="nm">${esc(p.name)}</span>${p.note ? `<span class="chip">${esc(p.note)}</span>` : ''}</span>
-            <span class="wsub">${p.phone ? esc(p.phone) : (db.lentries.filter(x => x.personId === p.id).length ? db.lentries.filter(x => x.personId === p.id).length + ' حركة' : 'من غير حركات')}</span>
+            <span class="wname"><span class="nm">${esc(p.name)}</span></span>
+            <span class="wsub">${[p.note, p.phone ? p.phone : (db.lentries.filter(x => x.personId === p.id).length ? db.lentries.filter(x => x.personId === p.id).length + ' حركة' : 'من غير حركات')].filter(Boolean).map(esc).join(' · ')}</span>
           </span>
         </button>
         <span class="wbal ${cls}"><b>${fmt(Math.abs(b))}</b><small>${balWord(b)}</small></span>
@@ -899,6 +1004,30 @@
         break;
       }
       case 'settings': settingsSheet(); break;
+      case 'demo-start': {
+        mode = 'demo';
+        try { localStorage.setItem(MODE_KEY, 'demo'); } catch (e) {}
+        db = load();
+        gate = null;
+        ui.tab = 'home'; ui.workerId = null; ui.personId = null; ui.q = '';
+        closeModal();
+        render();
+        toast('دي نسخة تجريبية — بياناتك الحقيقية زي ما هي');
+        break;
+      }
+      case 'demo-exit': {
+        const ok = await confirmBox('هنمسح بيانات النسخة التجريبية ونرجّعك لبياناتك الحقيقية.', 'امسح التجربة وارجع', true);
+        if (!ok) break;
+        try { localStorage.removeItem(KEY_DEMO); localStorage.setItem(MODE_KEY, 'real'); } catch (e) {}
+        mode = 'real';
+        db = load();
+        ui.tab = 'home'; ui.workerId = null; ui.personId = null; ui.q = '';
+        gate = auth ? 'lock' : 'setup';
+        closeModal();
+        render();
+        break;
+      }
+      case 'dismiss-nudge': snoozeBackup(); render(); toast('هنفكرك تاني بكرة'); break;
       case 'lock-now':
         closeModal();
         gate = 'lock';
@@ -913,7 +1042,8 @@
       case 'reset-app': {
         const ok = await confirmBox('هيمسح كل العمال والحسابات والباسورد من الموبايل ده، ومش هينفع نرجّعهم. متأكد؟', 'امسح كل حاجة', true);
         if (!ok) break;
-        try { localStorage.removeItem(KEY); localStorage.removeItem(AUTH_KEY); localStorage.removeItem(OLD_KEY); } catch (e) {}
+        try { localStorage.removeItem(KEY); localStorage.removeItem(AUTH_KEY); localStorage.removeItem(OLD_KEY); localStorage.removeItem(KEY_DEMO); localStorage.removeItem(MODE_KEY); } catch (e) {}
+        mode = 'real';
         db = emptyDB();
         auth = null;
         gate = 'setup';
@@ -985,6 +1115,16 @@
       gate = null;
       render();
       toast('الباسورد اتحفظ');
+      return;
+    }
+
+    if (f.id === 'brand-form') {
+      ev.preventDefault();
+      brand = { shop: f.shop.value.trim(), phone: f.phone.value.trim() };
+      try { localStorage.setItem(BRAND_KEY, JSON.stringify(brand)); } catch (e) {}
+      closeModal();
+      render();
+      toast(brand.shop ? 'اسم المحل اتحفظ' : 'اتمسح اسم المحل');
       return;
     }
 
@@ -1083,16 +1223,21 @@
 
   /* ================= backup ================= */
   function exportJSON() {
-    const payload = Object.assign({ app: 'daftar-hisabat', exportedAt: new Date().toISOString() }, db);
+    const payload = Object.assign({ app: 'daftar-hisabat', shop: { name: brand.shop || '', phone: brand.phone || '' }, exportedAt: new Date().toISOString() }, db);
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'daftar-hisabat-' + todayISO() + '.json';
+    const rawShop = (brand.shop || '').trim();
+    // keep the file name ASCII: Arabic names make some browsers fall back to "download"
+    const asciiShop = /^[\x20-\x7E]+$/.test(rawShop) ? rawShop.replace(/[\\/:*?"<>|]+/g, '-').replace(/\s+/g, '-').slice(0, 40) : '';
+    a.download = 'daftar-hisabat' + (asciiShop ? '-' + asciiShop : '') + '-' + todayISO() + '.json';
     document.body.appendChild(a);
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
+    markExported();
+    render();
     toast('النسخة نزلت في التحميلات');
   }
 
@@ -1115,7 +1260,8 @@
   }
 
   /* ================= boot ================= */
-  if (!hasCrypto) gate = null;   // file:// or old browser: no SubtleCrypto, so no lock (data stays readable)
+  if (mode === 'demo') gate = null;   // demo never asks for the password
+  if (!hasCrypto) gate = null;        // file:// or old browser: no SubtleCrypto, so no lock (data stays readable)
   render();
   if (!hasCrypto) toast('القفل محتاج الموقع يفتح من اللينك (https)');
 
