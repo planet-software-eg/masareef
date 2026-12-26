@@ -89,6 +89,44 @@
     catch (err) { toast('مش قادر أحفظ على الجهاز، المساحة مليانة'); }
   }
 
+  /* ================= lock (password) ================= */
+  const AUTH_KEY = 'daftar-auth-v1';
+  const hasCrypto = !!(self.crypto && self.crypto.subtle && self.crypto.subtle.deriveBits);
+  const enc = new TextEncoder();
+  const b64 = buf => btoa(String.fromCharCode.apply(null, new Uint8Array(buf)));
+  const unb64 = str => Uint8Array.from(atob(str), c => c.charCodeAt(0));
+
+  function loadAuth() {
+    try { const raw = localStorage.getItem(AUTH_KEY); if (!raw) return null; const a = JSON.parse(raw); return (a && a.salt && a.hash) ? a : null; }
+    catch (e) { return null; }
+  }
+  async function pbkdf2(password, saltB64, iter) {
+    const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
+    const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: unb64(saltB64), iterations: iter, hash: 'SHA-256' }, key, 256);
+    return b64(bits);
+  }
+  async function savePassword(password) {
+    const salt = b64(crypto.getRandomValues(new Uint8Array(16)));
+    const iter = 150000;
+    const hash = await pbkdf2(password, salt, iter);
+    const rec = { v: 1, salt, iter, hash, at: new Date().toISOString() };
+    localStorage.setItem(AUTH_KEY, JSON.stringify(rec));
+    auth = rec;
+    return true;
+  }
+  async function verifyPassword(password) {
+    if (!auth) return false;
+    let hash;
+    try { hash = await pbkdf2(password, auth.salt, auth.iter || 150000); } catch (e) { return false; }
+    const target = String(auth.hash || '');
+    if (hash.length !== target.length) return false;
+    let diff = 0;
+    for (let i = 0; i < hash.length; i++) diff |= hash.charCodeAt(i) ^ target.charCodeAt(i);
+    return diff === 0;
+  }
+  let auth = loadAuth();
+  let gate = auth ? 'lock' : 'setup';
+
   let db = load();
   const ui = { tab: 'home', month: curMonth(), q: '', workerId: null, personId: null };
 
@@ -176,6 +214,13 @@
   }
 
   function render() {
+    if (gate) {
+      tabbar.innerHTML = '';
+      app.innerHTML = gate === 'setup' ? setupView() : lockView();
+      const inp = app.querySelector('input');
+      if (inp) setTimeout(() => inp.focus(), 120);
+      return;
+    }
     if (ui.tab === 'worker' && getWorker(ui.workerId)) app.innerHTML = workerView(getWorker(ui.workerId));
     else if (ui.tab === 'person' && getPerson(ui.personId)) app.innerHTML = personView(getPerson(ui.personId));
     else if (ui.tab === 'workers') { ui.tab = 'workers'; app.innerHTML = workersView(); }
@@ -196,6 +241,65 @@
       <button class="tab ${t.id === active ? 'active' : ''}" data-act="tab" data-tab="${t.id}" aria-current="${t.id === active ? 'page' : 'false'}">
         ${ICON[t.icon]}<span>${t.label}</span>
       </button>`).join('');
+  }
+
+  /* ================= gate views ================= */
+  const LOCK_ICON = '<svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10" rx="2.6"/><path d="M8 10.5V7.8a4 4 0 0 1 8 0v2.7M12 14.4v2.4"/></svg>';
+
+  function lockView() {
+    return `
+    <div class="gate">
+      <div class="gate-logo">${LOCK_ICON}</div>
+      <h1>اكتب الباسورد</h1>
+      <div class="sub">علشان تفتح بياناتك اللي على الموبايل ده</div>
+      <form id="lock-form" autocomplete="on">
+        <input class="input" id="lock-pw" name="pw" type="password" autocomplete="current-password" enterkeyhint="go" placeholder="الباسورد" aria-label="الباسورد" autofocus required>
+        <div class="gate-err" id="lock-err" role="alert"></div>
+        <button class="btn primary block" type="submit" id="lock-btn">دخول</button>
+      </form>
+      <button class="gate-link" data-act="forgot">نسيت الباسورد؟</button>
+      <div class="gate-note" id="forgot-note" hidden>
+        الباسورد متخزن مشفّر على الموبايل ده بس، ومفيش نسخة على أي سيرفر، فمفيش طريقة نرجّعه.
+        لو مش فاكره، الطريقة الوحيدة إنك تمسح البرنامج وتبدأ من جديد — وده <b>هيمسح كل العمال والحسابات</b>.
+        <button class="btn danger block" style="margin-top:12px" data-act="reset-app">امسح كل حاجة وابدأ من جديد</button>
+      </div>
+    </div>`;
+  }
+
+  function setupView() {
+    return `
+    <div class="gate">
+      <div class="gate-logo">${LOCK_ICON}</div>
+      <h1>اعمل باسورد للبرنامج</h1>
+      <div class="sub">علشان محدش يفتح حساباتك من الموبايل</div>
+      <form id="setup-form">
+        <input class="input" id="setup-pw" name="pw" type="password" autocomplete="new-password" enterkeyhint="next" placeholder="الباسورد الجديد" aria-label="الباسورد الجديد" autofocus required>
+        <input class="input" id="setup-pw2" name="pw2" type="password" autocomplete="new-password" enterkeyhint="done" placeholder="تأكيد الباسورد" aria-label="تأكيد الباسورد" required>
+        <div class="gate-err" id="setup-err" role="alert"></div>
+        <button class="btn primary block" type="submit" id="setup-btn">احفظ وابدأ</button>
+      </form>
+      <div class="gate-note">
+        <b>4 حروف أو أرقام على الأقل.</b><br>
+        الباسورد على الموبايل ده بس، ومفيش طريقة نرجّعه لو نسيته. بياناتك (العمال والحسابات) زي ما هي ومش هتتأثر.
+      </div>
+    </div>`;
+  }
+
+  function settingsSheet() {
+    openModal(`
+      <div class="sheet-head"><h2>الإعدادات</h2><button class="close-btn" data-act="close" aria-label="قفل">✕</button></div>
+      <form id="pw-form">
+        <div class="field"><label for="cur-pw">الباسورد الحالي</label>
+          <input class="input" id="cur-pw" name="cur" type="password" autocomplete="current-password" placeholder="••••" required></div>
+        <div class="field"><label for="new-pw">الباسورد الجديد</label>
+          <input class="input" id="new-pw" name="next" type="password" autocomplete="new-password" placeholder="4 حروف أو أرقام على الأقل" required></div>
+        <div class="field"><label for="new-pw2">تأكيد الباسورد الجديد</label>
+          <input class="input" id="new-pw2" name="next2" type="password" autocomplete="new-password" placeholder="اكتبه تاني" required></div>
+        <div class="gate-err" id="pw-err" role="alert" style="text-align:start"></div>
+        <div class="sheet-actions"><button class="btn primary" type="submit">غيّر الباسورد</button><button class="btn" type="button" data-act="close">إلغاء</button></div>
+      </form>
+      <button class="btn ghost block" style="margin-top:12px" data-act="lock-now">اقفل البرنامج دلوقتي</button>
+      <p class="gate-note" style="margin-top:12px">البيانات (العمال والحسابات) على الموبايل ده بس، والباسورد متخزن مشفّر ومش بيتسجل عند حد.</p>`);
   }
 
   /* ================= home ================= */
@@ -225,9 +329,11 @@
     <header class="top">
       <div class="top-row">
         <div class="brand">دفتر الحسابات<small>العمال والناس اللي عليهم واللي ليهم</small></div>
+        <button class="icon-btn" data-act="settings" aria-label="الإعدادات"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="7" cy="17" r="2.2"/></svg></button>
       </div>
     </header>
     <main>
+      ${hasCrypto ? '' : '<div class="card" style="padding:12px 14px;font-size:12.5px;color:var(--muted);font-weight:600;line-height:1.6">القفل شغال بس لما البرنامج يتفتح من اللينك (https). افتح اللينك من المتصفح علشان الباسورد يشتغل.</div>'}
       <div class="stats">
         <button class="card stat ${wBal > 0.004 ? 'out' : 'in'}" data-act="tab" data-tab="workers" style="text-align:start">
           <span class="lbl">الباقي للعمال <span class="hint2">كل الفترات</span></span>
@@ -301,6 +407,7 @@
     <header class="top">
       <div class="top-row">
         <div class="brand">العمال<small>يوميات وسلف ودفعات</small></div>
+        <button class="icon-btn" data-act="settings" aria-label="الإعدادات"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="7" cy="17" r="2.2"/></svg></button>
       </div>
       <div class="month-nav" style="display:flex;align-items:center;gap:6px;margin-top:12px">
         <button class="mbtn" data-act="prev-month" aria-label="الشهر اللي فات">›</button>
@@ -530,6 +637,7 @@
     <header class="top">
       <div class="top-row">
         <div class="brand">الحسابات<small>مين عليه ومين ليه</small></div>
+        <button class="icon-btn" data-act="settings" aria-label="الإعدادات"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="7" cy="17" r="2.2"/></svg></button>
       </div>
       <div class="search-wrap">
         <span class="mag">${ICON.mag}</span>
@@ -790,6 +898,30 @@
         save(); render(); toast('الحركة اتمسحت');
         break;
       }
+      case 'settings': settingsSheet(); break;
+      case 'lock-now':
+        closeModal();
+        gate = 'lock';
+        ui.q = '';
+        render();
+        break;
+      case 'forgot': {
+        const n = $('#forgot-note');
+        if (n) n.hidden = !n.hidden;
+        break;
+      }
+      case 'reset-app': {
+        const ok = await confirmBox('هيمسح كل العمال والحسابات والباسورد من الموبايل ده، ومش هينفع نرجّعهم. متأكد؟', 'امسح كل حاجة', true);
+        if (!ok) break;
+        try { localStorage.removeItem(KEY); localStorage.removeItem(AUTH_KEY); localStorage.removeItem(OLD_KEY); } catch (e) {}
+        db = emptyDB();
+        auth = null;
+        gate = 'setup';
+        ui.tab = 'home'; ui.workerId = null; ui.personId = null; ui.q = '';
+        render();
+        toast('اتمسح كله، ابدأ من جديد');
+        break;
+      }
       case 'export': exportJSON(); break;
       case 'import': { const f = $('#import-file'); if (f) f.click(); break; }
     }
@@ -817,8 +949,58 @@
     }
   });
 
-  document.addEventListener('submit', ev => {
+  document.addEventListener('submit', async ev => {
     const f = ev.target;
+
+    if (f.id === 'lock-form') {
+      ev.preventDefault();
+      const btn = $('#lock-btn'); const err = $('#lock-err');
+      err.textContent = '';
+      btn.disabled = true; btn.textContent = 'بنتأكد...';
+      const ok = await verifyPassword(f.pw.value);
+      if (ok) {
+        gate = null;
+        render();
+        return;
+      }
+      btn.disabled = false; btn.textContent = 'دخول';
+      err.textContent = 'الباسورد غلط، جرّب تاني';
+      f.classList.add('shake');
+      setTimeout(() => f.classList.remove('shake'), 320);
+      f.pw.value = '';
+      f.pw.focus();
+      return;
+    }
+
+    if (f.id === 'setup-form') {
+      ev.preventDefault();
+      const err = $('#setup-err');
+      const pw = f.pw.value, pw2 = f.pw2.value;
+      err.textContent = '';
+      if (pw.length < 4) { err.textContent = 'الباسورد لازم 4 حروف أو أرقام على الأقل'; return; }
+      if (pw !== pw2) { err.textContent = 'التأكيد مش زي الباسورد'; return; }
+      const btn = $('#setup-btn');
+      btn.disabled = true; btn.textContent = 'بيتحفظ...';
+      try { await savePassword(pw); } catch (e) { btn.disabled = false; btn.textContent = 'احفظ وابدأ'; err.textContent = 'مش قادر يحفظ، جرّب تاني'; return; }
+      gate = null;
+      render();
+      toast('الباسورد اتحفظ');
+      return;
+    }
+
+    if (f.id === 'pw-form') {
+      ev.preventDefault();
+      const err = $('#pw-err');
+      err.textContent = '';
+      const cur = f.cur.value, next = f.next.value, next2 = f.next2.value;
+      if (!(await verifyPassword(cur))) { err.textContent = 'الباسورد الحالي غلط'; return; }
+      if (next.length < 4) { err.textContent = 'الباسورد الجديد لازم 4 حروف أو أرقام على الأقل'; return; }
+      if (next !== next2) { err.textContent = 'التأكيد مش زي الباسورد الجديد'; return; }
+      try { await savePassword(next); } catch (e) { err.textContent = 'مش قادر يحفظ، جرّب تاني'; return; }
+      closeModal();
+      toast('الباسورد اتغير');
+      return;
+    }
 
     if (f.id === 'worker-form') {
       ev.preventDefault();
@@ -933,7 +1115,9 @@
   }
 
   /* ================= boot ================= */
+  if (!hasCrypto) gate = null;   // file:// or old browser: no SubtleCrypto, so no lock (data stays readable)
   render();
+  if (!hasCrypto) toast('القفل محتاج الموقع يفتح من اللينك (https)');
 
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
