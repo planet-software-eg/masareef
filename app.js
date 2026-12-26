@@ -1,8 +1,9 @@
 'use strict';
 (function () {
-  /* ============ helpers ============ */
-  const KEY = 'masareef-v1';
-  const MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+  /* ================= helpers ================= */
+  const KEY = 'daftar-v2';
+  const OLD_KEY = 'masareef-v1';
+  const MONTHS = ['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
   const $ = (s, r) => (r || document).querySelector(s);
   const pad = n => String(n).padStart(2, '0');
   const num = v => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
@@ -16,58 +17,71 @@
   function curMonth() { return todayISO().slice(0, 7); }
   function monthLabel(m) { const p = String(m).split('-'); const i = Number(p[1]) - 1; return (MONTHS[i] || '') + ' ' + p[0]; }
   function shiftMonth(m, d) { const p = m.split('-').map(Number); const dt = new Date(p[0], p[1] - 1 + d, 1); return dt.getFullYear() + '-' + pad(dt.getMonth() + 1); }
-  function dateLabel(iso) {
-    const p = String(iso).split('-').map(Number);
-    if (p.length < 3 || !p[0]) return '—';
-    const y = p[0], m = p[1], d = p[2];
-    return d + ' ' + (MONTHS[m - 1] || '') + (y !== new Date().getFullYear() ? ' ' + y : '');
-  }
+  function dateLabel(iso) { const p = String(iso).split('-').map(Number); if (p.length < 3) return '—'; return p[2] + ' ' + (MONTHS[p[1] - 1] || '') + (p[0] !== new Date().getFullYear() ? ' ' + p[0] : ''); }
   function shortMonth(m) { return MONTHS[Number(String(m).split('-')[1]) - 1] || ''; }
 
-  /* ============ data ============ */
-  function emptyDB() { return { version: 1, workers: [], entries: [] }; }
+  const ICON = {
+    home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg>',
+    workers: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.4"/><path d="M4.6 20c.6-3.6 3.7-5.6 7.4-5.6s6.8 2 7.4 5.6"/></svg>',
+    ledger: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3.5" width="16" height="17" rx="2.5"/><path d="M8.5 8.5h7M8.5 12h7M8.5 15.5h4"/></svg>',
+    cal: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2.5"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
+    down: '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>',
+    mag: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>',
+    person: '<svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.4"/><path d="M4.6 20c.6-3.6 3.7-5.6 7.4-5.6s6.8 2 7.4 5.6"/></svg>',
+    book: '<svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3.5" width="16" height="17" rx="2.5"/><path d="M8.5 8.5h7M8.5 12h7M8.5 15.5h4"/></svg>'
+  };
+
+  /* ================= data ================= */
+  const LEDGER_KINDS = {
+    he_paid:  { label: 'دفع لي',      effect: -1, isPay: true,  hint: 'هو دفع لك فلوس' },
+    i_paid:   { label: 'دفعت له',     effect: +1, isPay: true,  hint: 'انت دفعت له فلوس' },
+    he_owes:  { label: 'اتحسب عليه',  effect: +1, isPay: false, hint: 'زاد اللي عليه (بضاعة أو سلفة)' },
+    i_owe:    { label: 'اتحسب ليه',   effect: -1, isPay: false, hint: 'زاد اللي ليه عندك' }
+  };
+
+  function emptyDB() { return { version: 2, workers: [], wentries: [], people: [], lentries: [] }; }
+
+  function normalizeWorker(w) {
+    return { id: String(w.id), name: String(w.name || '').trim() || 'بدون اسم', rate: round2(num(w.rate)), phone: String(w.phone || ''), active: w.active !== false, createdAt: w.createdAt || new Date().toISOString() };
+  }
+  function normalizeWEntry(e, ids) {
+    if (!ids.has(String(e.workerId))) return null;
+    return { id: String(e.id), workerId: String(e.workerId), date: /^\d{4}-\d{2}-\d{2}$/.test(String(e.date)) ? String(e.date) : todayISO(), days: num(e.days), rate: num(e.rate), advance: num(e.advance), pay: num(e.pay), note: String(e.note || '') };
+  }
+  function normalizePerson(p) {
+    return { id: String(p.id), name: String(p.name || '').trim() || 'بدون اسم', note: String(p.note || ''), phone: String(p.phone || ''), opening: round2(Math.abs(num(p.opening))), openingDir: p.openingDir === 'i_owe' ? 'i_owe' : 'he_owes', createdAt: p.createdAt || new Date().toISOString() };
+  }
+  function normalizeLEntry(e, ids) {
+    if (!ids.has(String(e.personId))) return null;
+    if (!LEDGER_KINDS[e.kind]) return null;
+    return { id: String(e.id), personId: String(e.personId), date: /^\d{4}-\d{2}-\d{2}$/.test(String(e.date)) ? String(e.date) : todayISO(), amount: round2(Math.abs(num(e.amount))), kind: e.kind, note: String(e.note || '') };
+  }
 
   function normalize(d) {
     const out = emptyDB();
     if (!d || typeof d !== 'object') return out;
-    if (Array.isArray(d.workers)) {
-      d.workers.forEach(w => {
-        if (!w || typeof w !== 'object' || !w.id) return;
-        out.workers.push({
-          id: String(w.id),
-          name: String(w.name || '').trim() || 'بدون اسم',
-          rate: round2(num(w.rate)),
-          phone: String(w.phone || ''),
-          active: w.active !== false,
-          createdAt: w.createdAt || new Date().toISOString()
-        });
-      });
-    }
-    const ids = new Set(out.workers.map(w => w.id));
-    if (Array.isArray(d.entries)) {
-      d.entries.forEach(e => {
-        if (!e || typeof e !== 'object' || !e.id || !e.workerId) return;
-        if (!ids.has(String(e.workerId))) return;
-        out.entries.push({
-          id: String(e.id),
-          workerId: String(e.workerId),
-          date: /^\d{4}-\d{2}-\d{2}$/.test(String(e.date)) ? String(e.date) : todayISO(),
-          days: num(e.days),
-          rate: num(e.rate),
-          advance: num(e.advance),
-          pay: num(e.pay),
-          note: String(e.note || '')
-        });
-      });
-    }
+    if (Array.isArray(d.workers)) d.workers.forEach(w => { if (w && w.id) out.workers.push(normalizeWorker(w)); });
+    const wids = new Set(out.workers.map(w => w.id));
+    if (Array.isArray(d.wentries || d.entries)) (d.wentries || d.entries).forEach(e => { if (e && e.id) { const x = normalizeWEntry(e, wids); if (x) out.wentries.push(x); } });
+    if (Array.isArray(d.people)) d.people.forEach(p => { if (p && p.id) out.people.push(normalizePerson(p)); });
+    const pids = new Set(out.people.map(p => p.id));
+    if (Array.isArray(d.lentries)) d.lentries.forEach(e => { if (e && e.id) { const x = normalizeLEntry(e, pids); if (x) out.lentries.push(x); } });
     return out;
   }
 
   function load() {
     try {
       const raw = localStorage.getItem(KEY);
-      if (!raw) return emptyDB();
-      return normalize(JSON.parse(raw));
+      if (raw) return normalize(JSON.parse(raw));
+      // first run on this device: carry over the old workers-only app if it was used
+      const oldRaw = localStorage.getItem(OLD_KEY);
+      if (oldRaw) {
+        const old = JSON.parse(oldRaw);
+        const db = normalize({ workers: old.workers, wentries: old.entries });
+        try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) {}
+        return db;
+      }
+      return emptyDB();
     } catch (err) { return emptyDB(); }
   }
   function save() {
@@ -76,20 +90,23 @@
   }
 
   let db = load();
-  const ui = { view: 'home', workerId: null, month: curMonth() };
+  const ui = { tab: 'home', month: curMonth(), q: '', workerId: null, personId: null };
 
-  /* ============ money maths ============ */
+  const getWorker = id => db.workers.find(w => w.id === id) || null;
+  const getPerson = id => db.people.find(p => p.id === id) || null;
+  const workerEntries = id => db.wentries.filter(e => e.workerId === id);
+  const personEntries = id => db.lentries.filter(e => e.personId === id);
+
+  /* ================= workers maths ================= */
   const entryEarned = e => round2(num(e.days) * num(e.rate));
 
   function statsFor(workerId, month) {
     const s = { earnedAll: 0, advAll: 0, payAll: 0, earnedM: 0, advM: 0, payM: 0, countAll: 0, countM: 0 };
-    for (const e of db.entries) {
+    for (const e of db.wentries) {
       if (e.workerId !== workerId) continue;
       const earned = entryEarned(e);
       s.earnedAll += earned; s.advAll += num(e.advance); s.payAll += num(e.pay); s.countAll++;
-      if (month && e.date.slice(0, 7) === month) {
-        s.earnedM += earned; s.advM += num(e.advance); s.payM += num(e.pay); s.countM++;
-      }
+      if (month && e.date.slice(0, 7) === month) { s.earnedM += earned; s.advM += num(e.advance); s.payM += num(e.pay); s.countM++; }
     }
     s.earnedAll = round2(s.earnedAll); s.advAll = round2(s.advAll); s.payAll = round2(s.payAll);
     s.earnedM = round2(s.earnedM); s.advM = round2(s.advM); s.payM = round2(s.payM);
@@ -97,34 +114,57 @@
     s.balance = round2(s.earnedAll - s.advAll - s.payAll);
     return s;
   }
-
   function monthTotals(month) {
     let expense = 0, paid = 0;
-    for (const w of db.workers) {
-      const s = statsFor(w.id, month);
-      expense += s.earnedM; paid += s.outM;
-    }
+    for (const w of db.workers) { const s = statsFor(w.id, month); expense += s.earnedM; paid += s.outM; }
     return { expense: round2(expense), paid: round2(paid) };
   }
-  function totalRemaining() {
-    let t = 0;
-    for (const w of db.workers) t += statsFor(w.id, null).balance;
-    return round2(t);
+  function workersBalance() { let t = 0; for (const w of db.workers) t += statsFor(w.id, null).balance; return round2(t); }
+
+  /* ================= ledger maths ================= */
+  function openingSigned(p) { return p.openingDir === 'i_owe' ? -round2(num(p.opening)) : round2(num(p.opening)); }
+  function balanceOf(personId) {
+    const p = getPerson(personId);
+    if (!p) return 0;
+    let b = openingSigned(p);
+    for (const e of db.lentries) if (e.personId === personId) b += LEDGER_KINDS[e.kind].effect * num(e.amount);
+    return round2(b);
+  }
+  function ledgerStats(personId) {
+    const p = getPerson(personId);
+    if (!p) return { balance: 0, charged: 0, paid: 0 };
+    let charged = round2(num(p.opening)), paid = 0;
+    for (const e of db.lentries) {
+      if (e.personId !== personId) continue;
+      if (LEDGER_KINDS[e.kind].isPay) paid += num(e.amount);
+      else charged += num(e.amount);
+    }
+    return { balance: balanceOf(personId), charged: round2(charged), paid: round2(paid) };
+  }
+  function ledgerTotals() {
+    let owed = 0, owe = 0, open = 0;
+    for (const p of db.people) {
+      const b = balanceOf(p.id);
+      if (b > 0.004) owed += b;
+      else if (b < -0.004) owe += -b;
+      if (Math.abs(b) > 0.004) open++;
+    }
+    return { owed: round2(owed), owe: round2(owe), net: round2(owed - owe), open, people: db.people.length };
+  }
+  function ledgerHistory(p) {
+    const idx = new Map(db.lentries.map((e, i) => [e.id, i]));
+    const list = db.lentries.filter(e => e.personId === p.id)
+      .sort((a, b) => a.date.localeCompare(b.date) || (idx.get(a.id) - idx.get(b.id)));
+    let run = openingSigned(p);
+    return list.map(e => { run = round2(run + LEDGER_KINDS[e.kind].effect * num(e.amount)); return Object.assign({}, e, { run }); });
   }
 
-  function balState(b) {
-    if (b > 0.004) return 'pos';
-    if (b < -0.004) return 'neg';
-    return 'zero';
-  }
-  function balWord(b) {
-    if (b > 0.004) return 'له';
-    if (b < -0.004) return 'عليه';
-    return 'متساوي';
-  }
+  function balState(b) { return b > 0.004 ? 'pos' : (b < -0.004 ? 'neg' : 'zero'); }
+  function balWord(b) { return b > 0.004 ? 'عليه' : (b < -0.004 ? 'ليه' : 'متساوي'); }
 
-  /* ============ shell ============ */
+  /* ================= shell ================= */
   const app = $('#app');
+  const tabbar = $('#tabbar');
   const modalRoot = $('#modal-root');
   const toastEl = $('#toast');
   let toastTimer = null;
@@ -136,26 +176,99 @@
   }
 
   function render() {
-    if (ui.view === 'worker' && getWorker(ui.workerId)) app.innerHTML = workerView(getWorker(ui.workerId));
-    else { ui.view = 'home'; app.innerHTML = homeView(); }
+    if (ui.tab === 'worker' && getWorker(ui.workerId)) app.innerHTML = workerView(getWorker(ui.workerId));
+    else if (ui.tab === 'person' && getPerson(ui.personId)) app.innerHTML = personView(getPerson(ui.personId));
+    else if (ui.tab === 'workers') { ui.tab = 'workers'; app.innerHTML = workersView(); }
+    else if (ui.tab === 'people') { ui.tab = 'people'; app.innerHTML = peopleView(); }
+    else { ui.tab = 'home'; app.innerHTML = homeView(); }
+    renderTabs();
     window.scrollTo(0, 0);
   }
 
-  /* inline icons (no emoji, so nothing shows as an empty box on old Android fonts) */
-  const ICON = {
-    cal: '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2.5"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
-    down: '<svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>',
-    worker: '<svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.4"/><path d="M4.5 20c.6-3.6 3.7-5.6 7.5-5.6s6.9 2 7.5 5.6"/></svg>',
-    list: '<svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3.5" width="16" height="17" rx="2.5"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>'
-  };
+  const TAB_DEFS = [
+    { id: 'home', label: 'الرئيسية', icon: 'home' },
+    { id: 'workers', label: 'العمال', icon: 'workers' },
+    { id: 'people', label: 'الحسابات', icon: 'ledger' }
+  ];
+  function renderTabs() {
+    const active = ui.tab === 'worker' ? 'workers' : (ui.tab === 'person' ? 'people' : ui.tab);
+    tabbar.innerHTML = TAB_DEFS.map(t => `
+      <button class="tab ${t.id === active ? 'active' : ''}" data-act="tab" data-tab="${t.id}" aria-current="${t.id === active ? 'page' : 'false'}">
+        ${ICON[t.icon]}<span>${t.label}</span>
+      </button>`).join('');
+  }
 
-  const getWorker = id => db.workers.find(w => w.id === id) || null;
-  const entriesOf = id => db.entries.filter(e => e.workerId === id).sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
+  /* ================= home ================= */
+  function recentActivity(n) {
+    const items = [];
+    for (const e of db.wentries) {
+      const w = getWorker(e.workerId); if (!w) continue;
+      const parts = [];
+      if (num(e.days)) parts.push(fmt(e.days) + ' يوم');
+      if (num(e.advance)) parts.push('سلفة ' + fmt(e.advance));
+      if (num(e.pay)) parts.push('دفعة ' + fmt(e.pay));
+      items.push({ date: e.date, tab: 'worker', id: w.id, name: w.name, sub: parts.join(' · ') || 'حركة', amount: entryEarned(e), tone: 'w', sign: '' });
+    }
+    for (const e of db.lentries) {
+      const p = getPerson(e.personId); if (!p) continue;
+      const k = LEDGER_KINDS[e.kind];
+      items.push({ date: e.date, tab: 'person', id: p.id, name: p.name, sub: k.label + (e.note ? ' · ' + e.note : ''), amount: num(e.amount), tone: 'l', sign: '' });
+    }
+    return items.sort((a, b) => b.date.localeCompare(a.date)).slice(0, n);
+  }
 
-  /* ============ home ============ */
   function homeView() {
+    const wBal = workersBalance();
+    const lt = ledgerTotals();
+    const acts = recentActivity(5);
+    return `
+    <header class="top">
+      <div class="top-row">
+        <div class="brand">دفتر الحسابات<small>العمال والناس اللي عليهم واللي ليهم</small></div>
+      </div>
+    </header>
+    <main>
+      <div class="stats">
+        <button class="card stat ${wBal > 0.004 ? 'out' : 'in'}" data-act="tab" data-tab="workers" style="text-align:start">
+          <span class="lbl">الباقي للعمال <span class="hint2">كل الفترات</span></span>
+          <span class="val">${fmt(Math.abs(wBal))}<span class="cur">ج.م</span></span>
+        </button>
+        <button class="card stat ${lt.net < -0.004 ? 'out' : 'in'}" data-act="tab" data-tab="people" style="text-align:start">
+          <span class="lbl">صافي الحسابات <span class="hint2">${lt.net < -0.004 ? 'عليك' : 'ليك'}</span></span>
+          <span class="val">${fmt(Math.abs(lt.net))}<span class="cur">ج.م</span></span>
+        </button>
+      </div>
+
+      <div class="card" style="padding:13px 14px;display:flex;justify-content:space-between;gap:10px;font-size:13px;font-weight:700;color:var(--muted)">
+        <span>الناس اللي عليهم: <b style="color:var(--green);font-size:14.5px">${fmt(lt.owed)}</b></span>
+        <span>اللي انت عليك: <b style="color:#8f5f16;font-size:14.5px">${fmt(lt.owe)}</b></span>
+      </div>
+
+      <div class="section-title"><h2>آخر الحركات</h2><span class="hint">${db.wentries.length + db.lentries.length ? 'من القسمين' : ''}</span></div>
+      ${acts.length ? `<div class="card list">${acts.map(a => `
+        <button class="act" data-act="open-${a.tab}" data-id="${esc(a.id)}">
+          <span class="dot ${a.tone}">${a.tone === 'w' ? 'ع' : 'ح'}</span>
+          <span class="atxt"><span class="aname">${esc(a.name)}</span><span class="asub">${esc(a.sub)}</span></span>
+          <span style="text-align:end"><span class="aamt">${a.sign}${fmt(a.amount)}</span><br><span class="adate">${dateLabel(a.date)}</span></span>
+        </button>`).join('')}</div>`
+      : `<div class="card empty"><div class="big">${ICON.book}</div><p>لسه مفيش حركات.<br>ابدأ من تاب العمال أو الحسابات تحت.</p></div>`}
+
+      <div class="card backup" id="backup">
+        <h3>نسخة احتياطية</h3>
+        <p>البيانات (العمال والحسابات) محفوظة على الموبايل ده بس. نزّل نسخة كل فترة، ولو غيّرت الموبايل استوردها هنا.</p>
+        <div class="row">
+          <button class="btn ghost small" data-act="export">⬇ نزّل نسخة</button>
+          <button class="btn ghost small" data-act="import">⬆ استورد نسخة</button>
+        </div>
+        <input type="file" id="import-file" accept="application/json,.json" class="sr-only">
+      </div>
+    </main>`;
+  }
+
+  /* ================= workers tab ================= */
+  function workersView() {
     const t = monthTotals(ui.month);
-    const remaining = totalRemaining();
+    const remaining = workersBalance();
     const active = db.workers.filter(w => w.active);
     const inactive = db.workers.filter(w => !w.active);
     const sortByBal = arr => arr.slice().sort((a, b) => statsFor(b.id, ui.month).balance - statsFor(a.id, ui.month).balance);
@@ -167,17 +280,14 @@
       const initial = (w.name || '؟').trim().charAt(0);
       return `<div class="wrow">
         <button class="wmain" data-act="open-worker" data-id="${esc(w.id)}">
-          <span class="avatar ${w.active ? '' : 'off'}">${esc(initial)}</span>
+          <span class="avatar ${w.active ? '' : 'dim'}">${esc(initial)}</span>
           <span class="wtxt">
-            <span class="wname">${esc(w.name)}${w.active ? '' : '<span class="chip">موقوف</span>'}</span>
+            <span class="wname"><span class="nm">${esc(w.name)}</span>${w.active ? '' : '<span class="chip">موقوف</span>'}</span>
             <span class="wsub">${s.countM ? 'الشهر: ' + fmt(s.earnedM) + ' ج.م' : 'مفيش حركات الشهر ده'}</span>
             <span class="wsub">يومية ${fmt(w.rate)}${s.countM ? ' · ' + s.countM + ' حركة' : ''}</span>
           </span>
         </button>
-        <span class="wbal ${cls}">
-          <b>${fmt(Math.abs(s.balance))}</b>
-          <small>${balWord(s.balance)}</small>
-        </span>
+        <span class="wbal ${cls}"><b>${fmt(Math.abs(s.balance))}</b><small>${balWord(s.balance) === 'عليه' ? 'له' : (balWord(s.balance) === 'ليه' ? 'عليه' : 'متساوي')}</small></span>
         <button class="wquick" data-act="quick-entry" data-id="${esc(w.id)}" aria-label="أضف حركة لـ ${esc(w.name)}">+</button>
       </div>`;
     };
@@ -185,12 +295,11 @@
     return `
     <header class="top">
       <div class="top-row">
-        <div class="brand">مصاريف العمال<small>حساب اليوميات والسلف والباقي</small></div>
-        <button class="icon-btn" data-act="scroll-backup" aria-label="نسخة احتياطية">${ICON.down}</button>
+        <div class="brand">العمال<small>يوميات وسلف ودفعات</small></div>
       </div>
-      <div class="month-nav">
+      <div class="month-nav" style="display:flex;align-items:center;gap:6px;margin-top:12px">
         <button class="mbtn" data-act="prev-month" aria-label="الشهر اللي فات">›</button>
-        <button class="mlabel" data-act="pick-month" aria-label="اختار الشهر"><span class="cal">${ICON.cal}</span><span id="month-text">${monthLabel(ui.month)}</span></button>
+        <button class="mlabel" data-act="pick-month" aria-label="اختار الشهر"><span class="cal">${ICON.cal}</span><span>${monthLabel(ui.month)}</span></button>
         <button class="mbtn" data-act="next-month" aria-label="الشهر الجاي">‹</button>
       </div>
       ${ui.month === curMonth() ? '' : '<button class="now-btn" data-act="this-month">رجّعني للشهر الحالي</button>'}
@@ -198,51 +307,27 @@
     </header>
     <main>
       <div class="stats">
-        <div class="card stat">
-          <span class="lbl">مصاريف الشهر</span>
-          <span class="val">${fmt(t.expense)}<span class="cur">ج.م</span></span>
-        </div>
-        <div class="card stat">
-          <span class="lbl">اتدفع الشهر</span>
-          <span class="val">${fmt(t.paid)}<span class="cur">ج.م</span></span>
-        </div>
-        <div class="card stat total wide ${remaining < -0.004 ? 'owed' : (Math.abs(remaining) < 0.004 ? 'clear' : '')}">
+        <div class="card stat"><span class="lbl">مصاريف الشهر</span><span class="val">${fmt(t.expense)}<span class="cur">ج.م</span></span></div>
+        <div class="card stat"><span class="lbl">اتدفع الشهر</span><span class="val">${fmt(t.paid)}<span class="cur">ج.م</span></span></div>
+        <div class="card stat total wide ${remaining > 0.004 ? 'out' : (Math.abs(remaining) < 0.004 ? '' : 'in')}" style="grid-column:1/-1">
           <span class="lbl">الباقي للعمال <span class="hint2">كل الفترات</span></span>
           <span class="val">${fmt(Math.abs(remaining))}<span class="cur">ج.م</span></span>
         </div>
       </div>
 
-      <div class="section-title">
-        <h2>العمال</h2>
-        <span class="hint">${db.workers.length ? db.workers.length + ' عامل · مرتبين بالأكبر باقي' : ''}</span>
-      </div>
-
+      <div class="section-title"><h2>العمال</h2><span class="hint">${db.workers.length ? db.workers.length + ' عامل · مرتبين بالأكبر باقي' : ''}</span></div>
       ${db.workers.length
         ? `<div class="card list">${rows.map(workerRow).join('')}</div>`
-        : `<div class="card empty">
-             <div class="big">${ICON.worker}</div>
-             <p>لسه مفيش عمال.<br>اضغط "عامل جديد" واكتب اسمه ويوميته.</p>
-             <div class="cta"><button class="btn primary" data-act="new-worker">+ عامل جديد</button></div>
-           </div>`}
-
-      <div class="card backup" id="backup">
-        <h3>نسخة احتياطية</h3>
-        <p>البيانات محفوظة على الموبايل ده بس. نزّل نسخة كل فترة، ولو غيّرت الموبايل استوردها هنا.</p>
-        <div class="row">
-          <button class="btn ghost small" data-act="export">⬇ نزّل نسخة</button>
-          <button class="btn ghost small" data-act="import">⬆ استورد نسخة</button>
-        </div>
-        <input type="file" id="import-file" accept="application/json,.json" class="sr-only">
-      </div>
+        : `<div class="card empty"><div class="big">${ICON.workers}</div><p>لسه مفيش عمال.<br>اضغط "عامل جديد" واكتب اسمه ويوميته.</p><div class="cta"><button class="btn primary" data-act="new-worker">+ عامل جديد</button></div></div>`}
     </main>
     <button class="fab" data-act="new-worker"><span class="plus">+</span> عامل جديد</button>`;
   }
 
-  /* ============ worker ============ */
+  /* ================= worker detail ================= */
   function workerView(w) {
     const s = statsFor(w.id, null);
     const cls = balState(s.balance);
-    const list = entriesOf(w.id);
+    const list = workerEntries(w.id).slice().sort((a, b) => b.date.localeCompare(a.date));
     let html = '';
     let lastMonth = '';
     for (const e of list) {
@@ -254,7 +339,7 @@
       }
       const earned = entryEarned(e);
       const tags = [];
-      if (num(e.advance)) tags.push(`<span class="tag adv">سلفة ${fmt(e.advance)}</span>`);
+      if (num(e.advance)) tags.push(`<span class="tag charge">سلفة ${fmt(e.advance)}</span>`);
       if (num(e.pay)) tags.push(`<span class="tag pay">دفعة ${fmt(e.pay)}</span>`);
       if (e.note) tags.push(`<span class="tag note">${esc(e.note)}</span>`);
       const net = round2(earned - num(e.advance) - num(e.pay));
@@ -264,16 +349,14 @@
           <span class="eline">${num(e.days) ? fmt(e.days) + ' يوم × ' + fmt(e.rate) + ' = ' + fmt(earned) + ' ج.م' : 'من غير أيام شغل'}</span>
           ${tags.length ? `<span class="etags">${tags.join('')}</span>` : ''}
         </span>
-        ${Math.abs(net - earned) > 0.004
-          ? `<span class="ebal ${net < -0.004 ? 'neg' : ''}"><small>صافي</small>${fmt(Math.abs(net))}</span>`
-          : ''}
+        ${Math.abs(net - earned) > 0.004 ? `<span class="ebal ${net < -0.004 ? 'neg' : 'pos'}"><small>صافي</small>${fmt(Math.abs(net))}</span>` : ''}
       </button>`;
     }
 
     return `
     <header class="top">
       <div class="top-row">
-        <button class="back-btn" data-act="home">→ رجوع</button>
+        <button class="back-btn" data-act="tab" data-tab="workers">→ العمال</button>
         <button class="icon-btn" data-act="edit-worker" data-id="${esc(w.id)}" aria-label="تعديل العامل">✎</button>
       </div>
       <h1>${esc(w.name)}${w.active ? '' : ' <span class="chip" style="font-size:11px;background:rgba(255,255,255,.18);padding:2px 7px;border-radius:6px">موقوف</span>'}</h1>
@@ -284,36 +367,34 @@
       </div>
     </header>
     <main>
-      <div class="banner ${cls}">
+      <div class="banner ${cls === 'neg' ? 'neg' : (cls === 'zero' ? 'zero' : '')}">
         <div>
           <div class="bl">${s.balance > 0.004 ? 'الباقي له' : (s.balance < -0.004 ? 'الباقي عليه' : 'الحساب متساوي')}</div>
           <div class="bv">${fmt(Math.abs(s.balance))}<small>ج.م</small></div>
         </div>
         <div style="text-align:end;font-size:12.5px;opacity:.85;line-height:1.5">
-          <div>اشتغل ${fmt(s.earnedAll)}</div>
-          <div>خد ${fmt(round2(s.advAll + s.payAll))}</div>
+          <div>${list.length ? 'آخر حركة ' + dateLabel(list[0].date) : 'مفيش حركات'}</div>
+          <div>${s.countAll} حركة</div>
         </div>
       </div>
-
       <div class="stats">
         <div class="card stat"><span class="lbl">إجمالي اللي اشتغله</span><span class="val">${fmt(s.earnedAll)}<span class="cur">ج.م</span></span></div>
         <div class="card stat"><span class="lbl">السلف</span><span class="val">${fmt(s.advAll)}<span class="cur">ج.م</span></span></div>
         <div class="card stat"><span class="lbl">الدفعات</span><span class="val">${fmt(s.payAll)}<span class="cur">ج.م</span></span></div>
         <div class="card stat"><span class="lbl">إجمالي اللي خده</span><span class="val">${fmt(round2(s.advAll + s.payAll))}<span class="cur">ج.م</span></span></div>
       </div>
-
       <div class="section-title"><h2>الحركات</h2><span class="hint">${list.length ? 'اضغط على أي حركة تعدّلها' : ''}</span></div>
       ${list.length
         ? `<div class="card list">${html}</div>`
-        : `<div class="card empty"><div class="big">${ICON.list}</div><p>مفيش حركات لسه.<br>سجّل أيام الشغل أو سلفة أو دفعة.</p><div class="cta"><button class="btn primary" data-act="new-entry" data-id="${esc(w.id)}">+ حركة جديدة</button></div></div>`}
+        : `<div class="card empty"><div class="big">${ICON.book}</div><p>مفيش حركات لسه.<br>سجّل أيام الشغل أو سلفة أو دفعة.</p><div class="cta"><button class="btn primary" data-act="new-entry" data-id="${esc(w.id)}">+ حركة جديدة</button></div></div>`}
     </main>
     <button class="fab" data-act="new-entry" data-id="${esc(w.id)}"><span class="plus">+</span> حركة جديدة</button>`;
   }
 
-  /* ============ modals ============ */
+  /* ================= modals ================= */
   function openModal(html) {
     modalRoot.innerHTML = `<div class="overlay" data-act="overlay-close"><div class="sheet" role="dialog" aria-modal="true">${html}</div></div>`;
-    const first = modalRoot.querySelector('input:not([type=hidden]),textarea');
+    const first = modalRoot.querySelector('input:not([type=hidden]):not(.sr-only),textarea');
     if (first) setTimeout(() => first.focus(), 60);
   }
   function closeModal() { modalRoot.innerHTML = ''; }
@@ -321,23 +402,14 @@
   function workerForm(w) {
     const isNew = !w;
     openModal(`
-      <div class="sheet-head">
-        <h2>${isNew ? 'عامل جديد' : 'تعديل العامل'}</h2>
-        <button class="close-btn" data-act="close" aria-label="قفل">✕</button>
-      </div>
+      <div class="sheet-head"><h2>${isNew ? 'عامل جديد' : 'تعديل العامل'}</h2><button class="close-btn" data-act="close" aria-label="قفل">✕</button></div>
       <form id="worker-form" data-id="${w ? esc(w.id) : ''}">
-        <div class="field">
-          <label for="w-name">اسم العامل</label>
-          <input class="input" id="w-name" name="name" value="${w ? esc(w.name) : ''}" placeholder="مثال: أسطى محمود" autocomplete="off" required>
-        </div>
-        <div class="field">
-          <label for="w-rate">اليومية <span class="hint">بالجنيه في اليوم</span></label>
-          <input class="input money" id="w-rate" name="rate" type="number" inputmode="decimal" step="any" min="0" value="${w ? (w.rate || '') : ''}" placeholder="250">
-        </div>
-        <div class="field">
-          <label for="w-phone">التليفون <span class="hint">اختياري</span></label>
-          <input class="input" id="w-phone" name="phone" type="tel" inputmode="tel" value="${w ? esc(w.phone) : ''}" placeholder="01xxxxxxxxx">
-        </div>
+        <div class="field"><label for="w-name">اسم العامل</label>
+          <input class="input" id="w-name" name="name" value="${w ? esc(w.name) : ''}" placeholder="مثال: أسطى محمود" autocomplete="off" required></div>
+        <div class="field"><label for="w-rate">اليومية <span class="hint">بالجنيه في اليوم</span></label>
+          <input class="input money" id="w-rate" name="rate" type="number" inputmode="decimal" step="any" min="0" value="${w ? (w.rate || '') : ''}" placeholder="250"></div>
+        <div class="field"><label for="w-phone">التليفون <span class="hint">اختياري</span></label>
+          <input class="input" id="w-phone" name="phone" type="tel" inputmode="tel" value="${w ? esc(w.phone) : ''}" placeholder="01xxxxxxxxx"></div>
         <div class="switch-row">
           <div class="txt">شغال معايا دلوقتي<small>لو وقفته، حسابه بيفضل موجود</small></div>
           <label class="switch"><input type="checkbox" name="active" ${(!w || w.active) ? 'checked' : ''}><span class="track"></span><span class="knob"></span></label>
@@ -354,41 +426,26 @@
     const isNew = !entry;
     const e = entry || { date: defaultEntryDate(), days: 1, rate: worker.rate, advance: 0, pay: 0, note: '' };
     openModal(`
-      <div class="sheet-head">
-        <h2>${isNew ? 'حركة جديدة' : 'تعديل الحركة'}</h2>
-        <button class="close-btn" data-act="close" aria-label="قفل">✕</button>
-      </div>
+      <div class="sheet-head"><h2>${isNew ? 'حركة جديدة' : 'تعديل الحركة'}</h2><button class="close-btn" data-act="close" aria-label="قفل">✕</button></div>
       <div style="font-size:13px;color:var(--muted);font-weight:700;margin:-6px 0 12px">${esc(worker.name)} · يومية ${fmt(worker.rate)} ج.م</div>
       <form id="entry-form" data-id="${entry ? esc(entry.id) : ''}" data-worker="${esc(worker.id)}">
-        <div class="field">
-          <label for="e-date">التاريخ</label>
-          <input class="input" id="e-date" name="date" type="date" value="${esc(e.date)}" required>
+        <div class="field"><label for="e-date">التاريخ</label>
+          <input class="input" id="e-date" name="date" type="date" value="${esc(e.date)}" required></div>
+        <div class="two">
+          <div class="field"><label for="e-days">أيام الشغل</label>
+            <input class="input money" id="e-days" name="days" type="number" inputmode="decimal" step="any" min="0" value="${e.days === 0 ? '' : e.days}" placeholder="1"></div>
+          <div class="field"><label for="e-rate">اليومية</label>
+            <input class="input money" id="e-rate" name="rate" type="number" inputmode="decimal" step="any" min="0" value="${e.rate || ''}" placeholder="250"></div>
         </div>
         <div class="two">
-          <div class="field">
-            <label for="e-days">أيام الشغل</label>
-            <input class="input money" id="e-days" name="days" type="number" inputmode="decimal" step="any" min="0" value="${e.days === 0 ? '' : e.days}" placeholder="1">
-          </div>
-          <div class="field">
-            <label for="e-rate">اليومية</label>
-            <input class="input money" id="e-rate" name="rate" type="number" inputmode="decimal" step="any" min="0" value="${e.rate || ''}" placeholder="250">
-          </div>
-        </div>
-        <div class="two">
-          <div class="field">
-            <label for="e-adv">سلفة</label>
-            <input class="input money" id="e-adv" name="advance" type="number" inputmode="decimal" step="any" min="0" value="${e.advance || ''}" placeholder="0">
-          </div>
-          <div class="field">
-            <label for="e-pay">دفعة</label>
-            <input class="input money" id="e-pay" name="pay" type="number" inputmode="decimal" step="any" min="0" value="${e.pay || ''}" placeholder="0">
-          </div>
+          <div class="field"><label for="e-adv">سلفة</label>
+            <input class="input money" id="e-adv" name="advance" type="number" inputmode="decimal" step="any" min="0" value="${e.advance || ''}" placeholder="0"></div>
+          <div class="field"><label for="e-pay">دفعة</label>
+            <input class="input money" id="e-pay" name="pay" type="number" inputmode="decimal" step="any" min="0" value="${e.pay || ''}" placeholder="0"></div>
         </div>
         <div class="preview" id="e-preview"><span>المستحق في الحركة</span><b>0 ج.م</b></div>
-        <div class="field">
-          <label for="e-note">ملاحظة <span class="hint">اختياري</span></label>
-          <input class="input" id="e-note" name="note" value="${esc(e.note)}" placeholder="مثال: شغل مخزن، أو سلفة للعيادة" autocomplete="off">
-        </div>
+        <div class="field"><label for="e-note">ملاحظة <span class="hint">اختياري</span></label>
+          <input class="input" id="e-note" name="note" value="${esc(e.note)}" placeholder="مثال: شغل مخزن" autocomplete="off"></div>
         <div class="sheet-actions">
           <button class="btn primary" type="submit">حفظ</button>
           <button class="btn" type="button" data-act="close">إلغاء</button>
@@ -400,8 +457,7 @@
 
   function defaultEntryDate() {
     const m = ui.month || curMonth();
-    if (m === curMonth()) return todayISO();
-    return m + '-01';
+    return m === curMonth() ? todayISO() : m + '-01';
   }
 
   function updatePreview() {
@@ -430,39 +486,260 @@
     });
   }
 
-  /* ============ actions ============ */
+  /* ================= people tab ================= */
+  function peopleRows() {
+    const q = ui.q.trim().toLowerCase();
+    const match = p => !q || (p.name + ' ' + p.note).toLowerCase().includes(q);
+    return db.people.filter(match).map(p => ({ p, b: balanceOf(p.id) })).sort((a, b) => b.b - a.b);
+  }
+
+  function peopleListHTML() {
+    const rows = peopleRows();
+    const q = ui.q.trim();
+    const personRow = ({ p, b }) => {
+      const cls = balState(b);
+      const initial = (p.name || '؟').trim().charAt(0);
+      return `<div class="wrow">
+        <button class="wmain" data-act="open-person" data-id="${esc(p.id)}">
+          <span class="avatar ${Math.abs(b) > 0.004 ? '' : 'dim'}">${esc(initial)}</span>
+          <span class="wtxt">
+            <span class="wname"><span class="nm">${esc(p.name)}</span>${p.note ? `<span class="chip">${esc(p.note)}</span>` : ''}</span>
+            <span class="wsub">${p.phone ? esc(p.phone) : (db.lentries.filter(x => x.personId === p.id).length ? db.lentries.filter(x => x.personId === p.id).length + ' حركة' : 'من غير حركات')}</span>
+          </span>
+        </button>
+        <span class="wbal ${cls}"><b>${fmt(Math.abs(b))}</b><small>${balWord(b)}</small></span>
+        <button class="wquick" data-act="quick-ledger" data-id="${esc(p.id)}" aria-label="أضف حركة لـ ${esc(p.name)}">+</button>
+      </div>`;
+    };
+    const hint = db.people.length ? (q ? rows.length + ' من ' + db.people.length : db.people.length + ' حساب · مرتبين بالأكبر باقي') : '';
+    return `<div class="section-title"><h2>الناس</h2><span class="hint">${hint}</span></div>
+      ${db.people.length
+        ? (rows.length ? `<div class="card list">${rows.map(personRow).join('')}</div>`
+           : `<div class="card empty"><p>مفيش حد بالاسم ده.</p><div class="cta"><button class="btn" data-act="clear-search">مسح البحث</button></div></div>`)
+        : `<div class="card empty"><div class="big">${ICON.person}</div><p>لسه مفيش حسابات.<br>ضيف أي حد ليه أو عليه فلوس.</p><div class="cta"><button class="btn primary" data-act="new-person">+ حساب جديد</button></div></div>`}`;
+  }
+
+  function peopleView() {
+    const lt = ledgerTotals();
+    return `
+    <header class="top">
+      <div class="top-row">
+        <div class="brand">الحسابات<small>مين عليه ومين ليه</small></div>
+      </div>
+      <div class="search-wrap">
+        <span class="mag">${ICON.mag}</span>
+        <input class="search-input" id="q" type="search" inputmode="search" placeholder="دوّر على اسم" value="${esc(ui.q)}" autocomplete="off">
+      </div>
+    </header>
+    <main>
+      <div class="stats">
+        <div class="card stat in"><span class="lbl">عليه للناس <span class="hint2">هما اللي عليهم</span></span><span class="val">${fmt(lt.owed)}<span class="cur">ج.م</span></span></div>
+        <div class="card stat out"><span class="lbl">ليه للناس <span class="hint2">انت اللي عليك</span></span><span class="val">${fmt(lt.owe)}<span class="cur">ج.م</span></span></div>
+      </div>
+      <div id="people-list">${peopleListHTML()}</div>
+    </main>
+    <button class="fab" data-act="new-person"><span class="plus">+</span> حساب جديد</button>`;
+  }
+
+  /* ================= person detail ================= */
+  function personView(p) {
+    const st = ledgerStats(p.id);
+    const cls = balState(st.balance);
+    const hist = ledgerHistory(p).slice().reverse();
+    let html = '';
+    let lastMonth = '';
+    for (const e of hist) {
+      const m = e.date.slice(0, 7);
+      if (m !== lastMonth) { html += `<div class="month-sep"><span>${monthLabel(m)}</span></div>`; lastMonth = m; }
+      const k = LEDGER_KINDS[e.kind];
+      const after = e.run;
+      html += `<button class="entry" data-act="edit-ledger" data-id="${esc(e.id)}">
+        <span class="date-chip"><b>${Number(e.date.slice(8, 10))}</b><small>${shortMonth(m)}</small></span>
+        <span class="etxt">
+          <span class="eline">${fmt(e.amount)} ج.م</span>
+          <span class="etags"><span class="tag ${k.isPay ? 'pay' : 'charge'}">${k.label}</span>${e.note ? `<span class="tag note">${esc(e.note)}</span>` : ''}</span>
+        </span>
+        <span class="ebal ${balState(after)}"><small>باقي</small>${fmt(Math.abs(after))}</span>
+      </button>`;
+    }
+    if (p.opening) {
+      html += `<div class="month-sep"><span>البداية · رصيد افتتاحي</span><span>${fmt(p.opening)} ج.م</span></div>
+      <div class="entry" style="cursor:default">
+        <span class="date-chip"><b>•</b><small>بداية</small></span>
+        <span class="etxt"><span class="eline">${fmt(p.opening)} ج.م</span>
+          <span class="etags"><span class="tag ${p.openingDir === 'he_owes' ? 'charge' : 'pay'}">${p.openingDir === 'he_owes' ? 'كان عليه' : 'كان ليه'}</span></span></span>
+      </div>`;
+    }
+
+    return `
+    <header class="top">
+      <div class="top-row">
+        <button class="back-btn" data-act="tab" data-tab="people">→ الحسابات</button>
+        <button class="icon-btn" data-act="edit-person" data-id="${esc(p.id)}" aria-label="تعديل الحساب">✎</button>
+      </div>
+      <h1>${esc(p.name)}</h1>
+      <div class="meta">
+        ${p.note ? `<span>${esc(p.note)}</span>` : ''}
+        ${p.phone ? `<a href="tel:${esc(p.phone)}">${esc(p.phone)}</a>` : ''}
+        <span>${db.lentries.filter(e => e.personId === p.id).length} حركة</span>
+      </div>
+    </header>
+    <main>
+      <div class="banner ${cls === 'neg' ? 'neg' : (cls === 'zero' ? 'zero' : '')}">
+        <div>
+          <div class="bl">${st.balance > 0.004 ? 'عليه' : (st.balance < -0.004 ? 'ليه (انت اللي عليك)' : 'الحساب متساوي')}</div>
+          <div class="bv">${fmt(Math.abs(st.balance))}<small>ج.م</small></div>
+        </div>
+        <div style="text-align:end;font-size:12.5px;opacity:.85;line-height:1.5">
+          <div>${hist.length ? 'آخر حركة ' + dateLabel(hist[0].date) : 'مفيش حركات'}</div>
+          <div>${hist.length} حركة</div>
+        </div>
+      </div>
+      <div class="stats">
+        <div class="card stat"><span class="lbl">إجمالي اللي اتحسب</span><span class="val">${fmt(st.charged)}<span class="cur">ج.م</span></span></div>
+        <div class="card stat"><span class="lbl">إجمالي اللي اتدفع</span><span class="val">${fmt(st.paid)}<span class="cur">ج.م</span></span></div>
+      </div>
+      <div class="section-title"><h2>السجل</h2><span class="hint">${hist.length ? 'اضغط على أي حركة تعدّلها' : ''}</span></div>
+      ${hist.length || p.opening
+        ? `<div class="card list">${html}</div>`
+        : `<div class="card empty"><div class="big">${ICON.book}</div><p>مفيش حركات لسه.<br>سجّل دفعة أو مبلغ اتحسب.</p><div class="cta"><button class="btn primary" data-act="new-ledger" data-id="${esc(p.id)}">+ حركة جديدة</button></div></div>`}
+    </main>
+    <button class="fab" data-act="new-ledger" data-id="${esc(p.id)}"><span class="plus">+</span> حركة جديدة</button>`;
+  }
+
+  /* ================= person + ledger forms ================= */
+  function personForm(p) {
+    const isNew = !p;
+    const dir = p ? p.openingDir : 'he_owes';
+    openModal(`
+      <div class="sheet-head"><h2>${isNew ? 'حساب جديد' : 'تعديل الحساب'}</h2><button class="close-btn" data-act="close" aria-label="قفل">✕</button></div>
+      <form id="person-form" data-id="${p ? esc(p.id) : ''}">
+        <div class="field"><label for="p-name">الاسم</label>
+          <input class="input" id="p-name" name="name" value="${p ? esc(p.name) : ''}" placeholder="مثال: محمد" autocomplete="off" required></div>
+        <div class="field"><label for="p-note">ملاحظة <span class="hint">اختياري — زي: تاجر خردة</span></label>
+          <input class="input" id="p-note" name="note" value="${p ? esc(p.note) : ''}" placeholder="تاجر خردة" autocomplete="off"></div>
+        <div class="field"><label for="p-phone">التليفون <span class="hint">اختياري</span></label>
+          <input class="input" id="p-phone" name="phone" type="tel" inputmode="tel" value="${p ? esc(p.phone) : ''}" placeholder="01xxxxxxxxx"></div>
+        <div class="field"><label for="p-open">رصيد افتتاحي <span class="hint">اختياري — لو الحساب قديم</span></label>
+          <input class="input money" id="p-open" name="opening" type="number" inputmode="decimal" step="any" min="0" value="${p && p.opening ? p.opening : ''}" placeholder="0"></div>
+        <div class="field">
+          <label>الرصيد الافتتاحي ده</label>
+          <div class="chips">
+            <button type="button" class="chip-btn" data-act="pick-opening" data-dir="he_owes" aria-pressed="${dir === 'he_owes'}">عليه<small>هو اللي عليه فلوس ليك</small></button>
+            <button type="button" class="chip-btn" data-act="pick-opening" data-dir="i_owe" aria-pressed="${dir === 'i_owe'}">ليه<small>انت اللي عليك فلوس ليه</small></button>
+          </div>
+          <input type="hidden" id="p-dir" name="openingDir" value="${dir}">
+        </div>
+        <div class="sheet-actions">
+          <button class="btn primary" type="submit">حفظ</button>
+          <button class="btn" type="button" data-act="close">إلغاء</button>
+        </div>
+        ${isNew ? '' : `<button class="btn danger block" style="margin-top:10px" type="button" data-act="delete-person" data-id="${esc(p.id)}">امسح الحساب</button>`}
+      </form>`);
+  }
+
+  function ledgerForm(person, entry) {
+    const isNew = !entry;
+    const e = entry || { date: todayISO(), amount: '', kind: 'he_paid', note: '' };
+    const cur = balanceOf(person.id);
+    openModal(`
+      <div class="sheet-head"><h2>${isNew ? 'حركة جديدة' : 'تعديل الحركة'}</h2><button class="close-btn" data-act="close" aria-label="قفل">✕</button></div>
+      <div style="font-size:13px;color:var(--muted);font-weight:700;margin:-6px 0 12px">${esc(person.name)} · الباقي ${fmt(Math.abs(cur))} ${balWord(cur) === 'متساوي' ? '' : balWord(cur)}</div>
+      <form id="ledger-form" data-id="${entry ? esc(entry.id) : ''}" data-person="${esc(person.id)}">
+        <div class="field"><label for="l-amount">المبلغ</label>
+          <input class="input money" id="l-amount" name="amount" type="number" inputmode="decimal" step="any" min="0" value="${e.amount || ''}" placeholder="0" required></div>
+        <div class="field">
+          <label>الحركة دي</label>
+          <div class="chips">
+            <button type="button" class="chip-btn" data-act="pick-kind" data-kind="he_paid" aria-pressed="${e.kind === 'he_paid'}">دفع لي<small>هو دفع لك</small></button>
+            <button type="button" class="chip-btn" data-act="pick-kind" data-kind="i_paid" aria-pressed="${e.kind === 'i_paid'}">دفعت له<small>انت دفعت له</small></button>
+            <button type="button" class="chip-btn" data-act="pick-kind" data-kind="he_owes" aria-pressed="${e.kind === 'he_owes'}">اتحسب عليه<small>زاد اللي عليه</small></button>
+            <button type="button" class="chip-btn" data-act="pick-kind" data-kind="i_owe" aria-pressed="${e.kind === 'i_owe'}">اتحسب ليه<small>زاد اللي ليه</small></button>
+          </div>
+          <input type="hidden" id="l-kind" name="kind" value="${e.kind}">
+        </div>
+        <div class="preview" id="l-preview"></div>
+        <div class="field"><label for="l-date">التاريخ</label>
+          <input class="input" id="l-date" name="date" type="date" value="${esc(e.date)}" required></div>
+        <div class="field"><label for="l-note">ملاحظة <span class="hint">اختياري</span></label>
+          <input class="input" id="l-note" name="note" value="${esc(e.note)}" placeholder="مثال: دفعة من حساب قديم" autocomplete="off"></div>
+        <div class="sheet-actions">
+          <button class="btn primary" type="submit">حفظ</button>
+          <button class="btn" type="button" data-act="close">إلغاء</button>
+        </div>
+        ${isNew ? '' : `<button class="btn danger block" style="margin-top:10px" type="button" data-act="delete-ledger" data-id="${esc(entry.id)}">امسح الحركة</button>`}
+      </form>`);
+    updateLedgerPreview();
+  }
+
+  function updateLedgerPreview() {
+    const box = $('#l-preview');
+    if (!box) return;
+    const form = $('#ledger-form');
+    const person = getPerson(form.dataset.person);
+    const amount = num($('#l-amount').value);
+    const kind = $('#l-kind').value;
+    const base = person ? balanceOf(person.id) : 0;
+    const before = form.dataset.id ? (function () {
+      const old = db.lentries.find(x => x.id === form.dataset.id);
+      return old ? round2(base - LEDGER_KINDS[old.kind].effect * num(old.amount)) : base;
+    })() : base;
+    const after = round2(before + LEDGER_KINDS[kind].effect * amount);
+    const w = balWord(after);
+    box.className = 'preview' + (after < -0.004 ? ' warn' : '');
+    box.innerHTML = `<span>الباقي هيبقى</span><b>${fmt(Math.abs(after))} ج.م ${w === 'متساوي' ? '' : w}</b>`;
+  }
+
+  /* ================= events ================= */
   document.addEventListener('click', async ev => {
     const el = ev.target.closest('[data-act]');
     if (!el) return;
     const act = el.dataset.act;
     const id = el.dataset.id;
-
     if (act === 'overlay-close' && ev.target !== el) return;
 
     switch (act) {
-      case 'overlay-close':
-        if (ev.target === el) closeModal();
-        break;
+      case 'overlay-close': closeModal(); break;
       case 'close': closeModal(); break;
-      case 'home': ui.view = 'home'; ui.workerId = null; render(); break;
-      case 'open-worker':
-        ui.view = 'worker'; ui.workerId = id; render(); break;
+      case 'tab':
+        ui.tab = el.dataset.tab; ui.workerId = null; ui.personId = null;
+        render();
+        break;
+      case 'home': ui.tab = 'home'; render(); break;
+      case 'open-worker': ui.tab = 'worker'; ui.workerId = id; render(); break;
+      case 'open-person': ui.tab = 'person'; ui.personId = id; render(); break;
       case 'new-worker': workerForm(null); break;
-      case 'edit-worker': {
-        const w = getWorker(id); if (w) workerForm(w); break;
-      }
-      case 'quick-entry': {
-        const w = getWorker(id); if (w) entryForm(w, null); break;
-      }
-      case 'new-entry': {
-        const w = getWorker(id || ui.workerId); if (w) entryForm(w, null); break;
-      }
+      case 'edit-worker': { const w = getWorker(id); if (w) workerForm(w); break; }
+      case 'quick-entry': { const w = getWorker(id); if (w) entryForm(w, null); break; }
+      case 'new-entry': { const w = getWorker(id || ui.workerId); if (w) entryForm(w, null); break; }
       case 'edit-entry': {
-        const e = db.entries.find(x => x.id === id);
+        const e = db.wentries.find(x => x.id === id);
         const w = e && getWorker(e.workerId);
         if (e && w) entryForm(w, e);
         break;
       }
+      case 'new-person': personForm(null); break;
+      case 'edit-person': { const p = getPerson(id); if (p) personForm(p); break; }
+      case 'quick-ledger': { const p = getPerson(id); if (p) ledgerForm(p, null); break; }
+      case 'new-ledger': { const p = getPerson(id || ui.personId); if (p) ledgerForm(p, null); break; }
+      case 'edit-ledger': {
+        const e = db.lentries.find(x => x.id === id);
+        const p = e && getPerson(e.personId);
+        if (e && p) ledgerForm(p, e);
+        break;
+      }
+      case 'pick-kind': {
+        $('#l-kind').value = el.dataset.kind;
+        modalRoot.querySelectorAll('[data-act="pick-kind"]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.kind === el.dataset.kind)));
+        updateLedgerPreview();
+        break;
+      }
+      case 'pick-opening': {
+        $('#p-dir').value = el.dataset.dir;
+        modalRoot.querySelectorAll('[data-act="pick-opening"]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.dir === el.dataset.dir)));
+        break;
+      }
+      case 'clear-search': ui.q = ''; render(); break;
       case 'prev-month': ui.month = shiftMonth(ui.month, -1); render(); break;
       case 'next-month': ui.month = shiftMonth(ui.month, 1); render(); break;
       case 'this-month': ui.month = curMonth(); render(); break;
@@ -471,34 +748,55 @@
         if (inp) { try { if (inp.showPicker) inp.showPicker(); else inp.click(); } catch (err) { inp.focus(); inp.click(); } }
         break;
       }
-      case 'scroll-backup': {
-        const b = $('#backup');
-        if (b) b.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        break;
-      }
+      case 'scroll-backup': { const b = $('#backup'); if (b) b.scrollIntoView({ behavior: 'smooth', block: 'center' }); break; }
       case 'delete-worker': {
         const w = getWorker(id); if (!w) break;
-        const n = db.entries.filter(e => e.workerId === w.id).length;
+        const n = db.wentries.filter(e => e.workerId === w.id).length;
         const ok = await confirmBox(`هتمسح <b>${esc(w.name)}</b> و${n} حركة بتاعته. مش هينفع نرجّعهم تاني.`, 'امسح', true);
         if (!ok) break;
         db.workers = db.workers.filter(x => x.id !== w.id);
-        db.entries = db.entries.filter(e => e.workerId !== w.id);
-        save();
-        ui.view = 'home'; ui.workerId = null;
-        render();
-        toast('العامل اتمسح');
+        db.wentries = db.wentries.filter(e => e.workerId !== w.id);
+        save(); ui.tab = 'workers'; render(); toast('العامل اتمسح');
         break;
       }
       case 'delete-entry': {
-        const e = db.entries.find(x => x.id === id); if (!e) break;
+        const e = db.wentries.find(x => x.id === id); if (!e) break;
         const ok = await confirmBox('هتمسح الحركة دي خلاص.', 'امسح', true);
         if (!ok) break;
-        db.entries = db.entries.filter(x => x.id !== id);
+        db.wentries = db.wentries.filter(x => x.id !== id);
+        save(); render(); toast('الحركة اتمسحت');
+        break;
+      }
+      case 'delete-person': {
+        const p = getPerson(id); if (!p) break;
+        const n = db.lentries.filter(e => e.personId === p.id).length;
+        const ok = await confirmBox(`هتمسح حساب <b>${esc(p.name)}</b> و${n} حركة. مش هينفع نرجّعهم تاني.`, 'امسح', true);
+        if (!ok) break;
+        db.people = db.people.filter(x => x.id !== p.id);
+        db.lentries = db.lentries.filter(e => e.personId !== p.id);
+        save(); ui.tab = 'people'; render(); toast('الحساب اتمسح');
+        break;
+      }
+      case 'delete-ledger': {
+        const e = db.lentries.find(x => x.id === id); if (!e) break;
+        const ok = await confirmBox('هتمسح الحركة دي خلاص.', 'امسح', true);
+        if (!ok) break;
+        db.lentries = db.lentries.filter(x => x.id !== id);
         save(); render(); toast('الحركة اتمسحت');
         break;
       }
       case 'export': exportJSON(); break;
       case 'import': { const f = $('#import-file'); if (f) f.click(); break; }
+    }
+  });
+
+  document.addEventListener('input', ev => {
+    if (ev.target.closest('#entry-form')) updatePreview();
+    if (ev.target.closest('#ledger-form')) updateLedgerPreview();
+    if (ev.target.id === 'q') {
+      ui.q = ev.target.value;
+      const box = $('#people-list');
+      if (box) box.innerHTML = peopleListHTML();
     }
   });
 
@@ -514,36 +812,28 @@
     }
   });
 
-  document.addEventListener('input', ev => {
-    if (ev.target.closest('#entry-form')) updatePreview();
-  });
+  document.addEventListener('submit', ev => {
+    const f = ev.target;
 
-  document.addEventListener('submit', async ev => {
-    if (ev.target.id === 'worker-form') {
+    if (f.id === 'worker-form') {
       ev.preventDefault();
-      const f = ev.target;
       const name = f.name.value.trim();
-      const rate = round2(num(f.rate.value));
-      const phone = f.phone.value.trim();
-      const active = f.active.checked;
       if (!name) { toast('اكتب اسم العامل'); return; }
-      const id = f.dataset.id;
-      if (id) {
-        const w = getWorker(id);
-        if (w) { w.name = name; w.rate = rate; w.phone = phone; w.active = active; }
-        save(); closeModal(); render(); toast('اتحفظ');
+      const data = { name, rate: round2(num(f.rate.value)), phone: f.phone.value.trim(), active: f.active.checked };
+      if (f.dataset.id) {
+        const w = getWorker(f.dataset.id);
+        if (w) Object.assign(w, data);
+        toast('اتحفظ');
       } else {
-        db.workers.push({ id: uid(), name, rate, phone, active, createdAt: new Date().toISOString() });
-        save(); closeModal();
+        db.workers.push(Object.assign({ id: uid(), createdAt: new Date().toISOString() }, data));
         toast('العامل اتضاف');
-        render();
       }
+      save(); closeModal(); render();
       return;
     }
-    if (ev.target.id === 'entry-form') {
+
+    if (f.id === 'entry-form') {
       ev.preventDefault();
-      const f = ev.target;
-      const workerId = f.dataset.worker;
       const data = {
         date: f.date.value,
         days: round2(num(f.days.value)),
@@ -554,27 +844,64 @@
       };
       if (!data.date) { toast('اختار التاريخ'); return; }
       if (!data.days && !data.advance && !data.pay) { toast('الحركة فاضية، اكتب أيام أو مبلغ'); return; }
-      const id = f.dataset.id;
-      if (id) {
-        const e = db.entries.find(x => x.id === id);
+      if (f.dataset.id) {
+        const e = db.wentries.find(x => x.id === f.dataset.id);
         if (e) Object.assign(e, data);
         toast('اتحفظت');
       } else {
-        db.entries.push(Object.assign({ id: uid(), workerId }, data));
+        db.wentries.push(Object.assign({ id: uid(), workerId: f.dataset.worker }, data));
         toast('الحركة اتسجلت');
       }
       save(); closeModal(); render();
+      return;
+    }
+
+    if (f.id === 'person-form') {
+      ev.preventDefault();
+      const name = f.name.value.trim();
+      if (!name) { toast('اكتب الاسم'); return; }
+      const data = { name, note: f.note.value.trim(), phone: f.phone.value.trim(), opening: round2(Math.abs(num(f.opening.value))), openingDir: f.openingDir.value === 'i_owe' ? 'i_owe' : 'he_owes' };
+      if (f.dataset.id) {
+        const p = getPerson(f.dataset.id);
+        if (p) Object.assign(p, data);
+        toast('اتحفظ');
+      } else {
+        const p = Object.assign({ id: uid(), createdAt: new Date().toISOString() }, data);
+        db.people.push(p);
+        ui.personId = p.id;
+        toast('الحساب اتضاف');
+      }
+      save(); closeModal(); render();
+      return;
+    }
+
+    if (f.id === 'ledger-form') {
+      ev.preventDefault();
+      const amount = round2(Math.abs(num(f.amount.value)));
+      if (!amount) { toast('اكتب المبلغ'); return; }
+      const data = { date: f.date.value || todayISO(), amount, kind: f.kind.value, note: f.note.value.trim() };
+      if (!LEDGER_KINDS[data.kind]) { toast('اختار نوع الحركة'); return; }
+      if (f.dataset.id) {
+        const e = db.lentries.find(x => x.id === f.dataset.id);
+        if (e) Object.assign(e, data);
+        toast('اتحفظت');
+      } else {
+        db.lentries.push(Object.assign({ id: uid(), personId: f.dataset.person }, data));
+        toast('الحركة اتسجلت');
+      }
+      save(); closeModal(); render();
+      return;
     }
   });
 
-  /* ============ backup ============ */
+  /* ================= backup ================= */
   function exportJSON() {
-    const payload = Object.assign({ app: 'masareef-el-3ommal', exportedAt: new Date().toISOString() }, db);
+    const payload = Object.assign({ app: 'daftar-hisabat', exportedAt: new Date().toISOString() }, db);
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'masareef-el-3ommal-' + todayISO() + '.json';
+    a.download = 'daftar-hisabat-' + todayISO() + '.json';
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -586,21 +913,21 @@
     let data = null;
     try { data = JSON.parse(await file.text()); }
     catch (err) { toast('الملف مش مقروء'); return; }
-    if (!data || !Array.isArray(data.workers)) { toast('الملف مش نسخة من البرنامج ده'); return; }
+    if (!data || (!Array.isArray(data.workers) && !Array.isArray(data.people))) { toast('الملف مش نسخة من البرنامج ده'); return; }
     const next = normalize(data);
     const ok = await confirmBox(
-      `هيتم استبدال اللي على الجهاز بـ <b>${next.workers.length}</b> عامل و<b>${next.entries.length}</b> حركة من الملف.`,
+      `هيتم استبدال اللي على الجهاز بـ <b>${next.workers.length}</b> عامل و<b>${next.wentries.length}</b> حركة عمال، و<b>${next.people.length}</b> حساب و<b>${next.lentries.length}</b> حركة حسابات من الملف.`,
       'استورد', true
     );
     if (!ok) return;
     db = next;
     save();
-    ui.month = curMonth(); ui.view = 'home'; ui.workerId = null;
+    ui.tab = 'home'; ui.workerId = null; ui.personId = null; ui.q = '';
     render();
     toast('اتستوردت');
   }
 
-  /* ============ boot ============ */
+  /* ================= boot ================= */
   render();
 
   if ('serviceWorker' in navigator) {
