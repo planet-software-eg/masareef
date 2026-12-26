@@ -1,4 +1,4 @@
-const CACHE = 'daftar-v2';
+const CACHE = 'daftar-v3';
 const ASSETS = [
   './',
   './index.html',
@@ -29,6 +29,25 @@ self.addEventListener('fetch', event => {
   const url = new URL(req.url);
   if (url.origin !== location.origin) return;
 
+  // Network-first for the app shell so a new deploy shows up on the next load,
+  // falling back to the cache when offline.
+  const isShell = req.mode === 'navigate' ||
+    /\/(index\.html|app\.js|styles\.css)?(\?.*)?$/.test(url.pathname);
+
+  if (isShell) {
+    event.respondWith(
+      fetch(req).then(res => {
+        if (res && res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE).then(c => c.put(req, copy)).catch(() => {});
+        }
+        return res;
+      }).catch(() => caches.match(req, { ignoreSearch: true })
+        .then(hit => hit || caches.match('./index.html')))
+    );
+    return;
+  }
+
   event.respondWith(
     caches.match(req, { ignoreSearch: true }).then(hit => {
       if (hit) return hit;
@@ -38,7 +57,7 @@ self.addEventListener('fetch', event => {
           caches.open(CACHE).then(c => c.put(req, copy)).catch(() => {});
         }
         return res;
-      }).catch(() => caches.match('./index.html'));
+      });
     })
   );
 });
