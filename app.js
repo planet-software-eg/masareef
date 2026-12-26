@@ -240,8 +240,8 @@
       </div>
 
       <div class="card" style="padding:13px 14px;display:flex;justify-content:space-between;gap:10px;font-size:13px;font-weight:700;color:var(--muted)">
-        <span>الناس اللي عليهم: <b style="color:var(--green);font-size:14.5px">${fmt(lt.owed)}</b></span>
-        <span>اللي انت عليك: <b style="color:#8f5f16;font-size:14.5px">${fmt(lt.owe)}</b></span>
+        <span>الناس اللي عليهم: <b style="color:var(--red-bright);font-size:15px">${fmt(lt.owed)}</b></span>
+        <span>اللي انت عليك: <b style="color:var(--red-bright);font-size:15px">${fmt(lt.owe)}</b></span>
       </div>
 
       <div class="section-title"><h2>آخر الحركات</h2><span class="hint">${db.wentries.length + db.lentries.length ? 'من القسمين' : ''}</span></div>
@@ -262,6 +262,11 @@
         </div>
         <input type="file" id="import-file" accept="application/json,.json" class="sr-only">
       </div>
+
+      <footer class="site-footer">
+        <div>Developed by <a href="https://planet-software-eg.github.io/planet-software/" target="_blank" rel="noopener noreferrer">Planet Software</a></div>
+        <div>© 2026 Copyright</div>
+      </footer>
     </main>`;
   }
 
@@ -359,7 +364,7 @@
         <button class="back-btn" data-act="tab" data-tab="workers">→ العمال</button>
         <button class="icon-btn" data-act="edit-worker" data-id="${esc(w.id)}" aria-label="تعديل العامل">✎</button>
       </div>
-      <h1>${esc(w.name)}${w.active ? '' : ' <span class="chip" style="font-size:11px;background:rgba(255,255,255,.18);padding:2px 7px;border-radius:6px">موقوف</span>'}</h1>
+      <h1>${esc(w.name)}${w.active ? '' : ' <span class="chip">موقوف</span>'}</h1>
       <div class="meta">
         <span>اليومية: ${fmt(w.rate)} ج.م</span>
         ${w.phone ? `<a href="tel:${esc(w.phone)}">${esc(w.phone)}</a>` : ''}
@@ -372,7 +377,7 @@
           <div class="bl">${s.balance > 0.004 ? 'الباقي له' : (s.balance < -0.004 ? 'الباقي عليه' : 'الحساب متساوي')}</div>
           <div class="bv">${fmt(Math.abs(s.balance))}<small>ج.م</small></div>
         </div>
-        <div style="text-align:end;font-size:12.5px;opacity:.85;line-height:1.5">
+        <div class="bmeta">
           <div>${list.length ? 'آخر حركة ' + dateLabel(list[0].date) : 'مفيش حركات'}</div>
           <div>${s.countAll} حركة</div>
         </div>
@@ -590,7 +595,7 @@
           <div class="bl">${st.balance > 0.004 ? 'عليه' : (st.balance < -0.004 ? 'ليه (انت اللي عليك)' : 'الحساب متساوي')}</div>
           <div class="bv">${fmt(Math.abs(st.balance))}<small>ج.م</small></div>
         </div>
-        <div style="text-align:end;font-size:12.5px;opacity:.85;line-height:1.5">
+        <div class="bmeta">
           <div>${hist.length ? 'آخر حركة ' + dateLabel(hist[0].date) : 'مفيش حركات'}</div>
           <div>${hist.length} حركة</div>
         </div>
