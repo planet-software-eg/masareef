@@ -1266,8 +1266,19 @@
   if (!hasCrypto) toast('القفل محتاج الموقع يفتح من اللينك (https)');
 
   if ('serviceWorker' in navigator) {
+    // A new service worker taking over means a newer build is on the server: reload once into it.
+    // Only when there was already a worker in charge, so the very first visit doesn't reload.
+    const hadController = !!navigator.serviceWorker.controller;
+    let reloading = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || reloading) return;
+      reloading = true;
+      location.reload();
+    });
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js').catch(() => {});
+      navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
+        .then(reg => { reg.update().catch(() => {}); })
+        .catch(() => {});
     });
   }
 })();
