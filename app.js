@@ -427,7 +427,7 @@
     return `
     <header class="top">
       <div class="top-row">
-        <div class="brand">${esc(brandName())}<small>${brand.shop ? 'العمال والحسابات' : 'العمال والناس اللي عليهم واللي ليهم'}</small></div>
+        <div class="brand-wrap"><img class="brand-mark" src="./icons/icon-192.png" width="34" height="34" alt="" decoding="async"><div class="brand">${esc(brandName())}<small>${brand.shop ? 'العمال والحسابات' : 'العمال والناس اللي عليهم واللي ليهم'}</small></div></div>
         <button class="icon-btn" data-act="settings" aria-label="الإعدادات"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="7" cy="17" r="2.2"/></svg></button>
       </div>
     </header>

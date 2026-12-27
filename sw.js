@@ -1,5 +1,5 @@
 /* Service worker: fresh build from the network whenever it's online, cached copy only as a fallback. */
-const CACHE = 'daftar-v3';
+const CACHE = 'daftar-v4';
 const ASSETS = [
   './',
   './index.html',
@@ -7,7 +7,10 @@ const ASSETS = [
   './app.js',
   './manifest.webmanifest',
   './icons/icon-192.png',
-  './icons/icon-512.png'
+  './icons/icon-512.png',
+  './icons/icon-maskable-512.png',
+  './icons/apple-touch-icon-180.png',
+  './icons/favicon-32.png'
 ];
 
 // Anything that carries the app's code or layout goes to the network first.
